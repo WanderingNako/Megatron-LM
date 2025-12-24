@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 import torch.distributed
 
+from megatron_ark.fac import ckpt_watchdog_enable, ckpt_watchdog_forward
 from megatron.core.optimizer.distrib_optimizer import DistributedOptimizer
 from .log_handler import CustomHandler
 
@@ -763,7 +764,6 @@ def pretrain(
     model, optimizer, opt_param_scheduler = setup_model_and_optimizer(
         model_provider, model_type, checkpointing_context=checkpointing_context
     )
-
     timers('model-and-optimizer-setup').stop()
     print_datetime('after model, optimizer, and learning rate ' 'scheduler are built')
     config = get_model_config(model[0])
@@ -1374,7 +1374,7 @@ def dummy_train_step(data_iterator):
             batch = get_batch_on_this_tp_rank(data_iterator)
             batch = get_batch_on_this_cp_rank(batch)
 
-
+@ckpt_watchdog_forward
 def train_step(forward_step_func, data_iterator, model, optimizer, opt_param_scheduler, config, forward_backward_func):
     """Single training step."""
     args = get_args()
@@ -2101,7 +2101,7 @@ def checkpoint_and_decide_exit(
 
     return False
 
-
+@ckpt_watchdog_enable
 def train(
     forward_step_func,
     model,

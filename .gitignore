@@ -16,3 +16,9 @@ onelogger.err
 runs/
 /test_cases/
 **/dist/
+
+/Emerging-Optimizers/
+/megatron-ark/
+/state_dicts/
+/check.py
+/clear.sh

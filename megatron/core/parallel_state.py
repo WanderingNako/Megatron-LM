@@ -64,6 +64,10 @@ _EXPERT_DATA_PARALLEL_GROUP_GLOO = None
 _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP = None
 _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_GLOO = None
 _INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP = None
+# Muon expert data parallel group
+_INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON = None
+_INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON_GLOO = None
+_INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON = None
 # Parallel state values changed on the fly
 _MPU_EXPERT_MODEL_PARALLEL_WORLD_SIZE = None
 _MPU_EXPERT_MODEL_PARALLEL_RANK = None
@@ -122,6 +126,10 @@ _DATA_PARALLEL_GLOBAL_RANKS_WITH_CP = None
 # Partial Data parallel group information with context parallel combined.
 _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP = None
 _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_GLOO = None
+
+# Partial Data parallel group information with context parallel combined used for muon.
+_INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON = None
+_INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON_GLOO = None
 
 # combined parallel group of TP and CP
 _TENSOR_AND_CONTEXT_PARALLEL_GROUP = None
@@ -549,6 +557,7 @@ def initialize_model_parallel(
     hierarchical_context_parallel_sizes: Optional[List[int]] = None,
     expert_model_parallel_size: int = 1,
     num_distributed_optimizer_instances: int = 1,
+    num_distributed_muon_instances: int = 1,
     expert_tensor_parallel_size: Optional[int] = None,
     nccl_communicator_config_path: Optional[str] = None,
     distributed_timeout_minutes: int = 30,
@@ -813,6 +822,8 @@ def initialize_model_parallel(
     global _DATA_PARALLEL_GLOBAL_RANKS_WITH_CP
     global _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP
     global _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_GLOO
+    global _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON
+    global _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON_GLOO
     assert _DATA_PARALLEL_GROUP is None, "data parallel group is already initialized"
 
     assert (
@@ -823,6 +834,9 @@ def initialize_model_parallel(
     intra_partial_data_parallel_size = (
         data_parallel_size * context_parallel_size
     ) // num_distributed_optimizer_instances
+    intra_partial_data_parallel_size_with_muon = (
+        data_parallel_size * context_parallel_size
+    ) // num_distributed_muon_instances
 
     # Set NCCL_COLLNET_ENABLE to 1 to enable SHARP for the dp group.
     if sharp_enabled_group == "dp":
@@ -885,6 +899,38 @@ def initialize_model_parallel(
         else:
             _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP = _DATA_PARALLEL_GROUP_WITH_CP
             _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_GLOO = _DATA_PARALLEL_GROUP_WITH_CP_GLOO
+        
+        if num_distributed_muon_instances > 1:
+            # Create groups for intra-partial DP domain
+            for i in range(num_distributed_muon_instances):
+                intra_partial_dp_ranks_with_cp_with_muon = ranks_with_cp[
+                    (i * intra_partial_data_parallel_size_with_muon) : (
+                        (i + 1) * intra_partial_data_parallel_size_with_muon
+                    )
+                ]
+                intra_partial_dp_group_with_cp_with_muon = create_group(
+                    intra_partial_dp_ranks_with_cp_with_muon,
+                    timeout=timeout,
+                    pg_options=get_nccl_options("intra_dp_cp_with_muon", nccl_comm_cfgs),
+                    group_desc="INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON",
+                )
+                if create_gloo_process_groups:
+                    intra_partial_dp_group_with_cp_with_muon_gloo = create_group(
+                        intra_partial_dp_ranks_with_cp_with_muon,
+                        timeout=timeout,
+                        backend="gloo",
+                        group_desc="INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON_GLOO",
+                    )
+                else:
+                    intra_partial_dp_group_with_cp_with_muon_gloo = None
+                if rank in intra_partial_dp_ranks_with_cp_with_muon:
+                    _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON = intra_partial_dp_group_with_cp_with_muon
+                    _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON_GLOO = (
+                        intra_partial_dp_group_with_cp_with_muon_gloo
+                    )
+        else:
+            _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON = _DATA_PARALLEL_GROUP_WITH_CP
+            _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON_GLOO = _DATA_PARALLEL_GROUP_WITH_CP_GLOO
 
     # Apply SHARP to the dp group.
     if sharp_enabled_group == "dp":
@@ -1233,12 +1279,31 @@ def initialize_model_parallel(
     assert (
         _INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP is None
     ), "Inter partial expert data group is already initialized"
+    global _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON
+    assert (
+        _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON is None
+    ), "Intra partial expert data group with muon is already initialized"
+    global _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON_GLOO
+    assert (
+        _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON_GLOO is None
+    ), "Intra partial expert data group with muon-gloo is already initialized"
+    global _INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON
+    assert (
+        _INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON is None
+    ), "Inter partial expert data group with muon is already initialized"
 
     assert (
         expert_data_parallel_size % num_distributed_optimizer_instances == 0
     ), "Expert data parallel size should be divisible by partial DistOpt shard factor"
     intra_partial_expert_data_parallel_size = (
         expert_data_parallel_size // num_distributed_optimizer_instances
+    )
+
+    assert(
+        expert_data_parallel_size % num_distributed_muon_instances == 0
+    ), "Expert data parallel size should be divisible by partial MuOn shard factor"
+    intra_partial_expert_data_parallel_size_with_muon = (
+        expert_data_parallel_size // num_distributed_muon_instances
     )
 
     for ranks in expert_decoder_rank_generator.get_ranks('dp'):
@@ -1297,6 +1362,27 @@ def initialize_model_parallel(
         else:
             _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP = _EXPERT_DATA_PARALLEL_GROUP
             _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_GLOO = _EXPERT_DATA_PARALLEL_GROUP_GLOO
+        
+        if num_distributed_muon_instances > 1:
+            hierarchical_groups_with_muon, hierarchical_groups_gloo_with_muon = create_hierarchical_groups(
+                rank,
+                ranks,
+                [intra_partial_expert_data_parallel_size_with_muon, num_distributed_muon_instances],
+                create_gloo_process_groups=create_gloo_process_groups,
+                pg_options=[
+                    get_nccl_options("intra_ep_dp_with_muon", nccl_comm_cfgs),
+                    get_nccl_options("inter_ep_dp_with_muon", nccl_comm_cfgs),
+                ],
+                timeout=timeout,
+                group_desc="EXPERT_DATA_PARALLEL_GROUP_WITH_MUON",
+            )
+            if rank in ranks:
+                _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON = hierarchical_groups_with_muon[0]
+                _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_GLOO_WITH_MUON = hierarchical_groups_gloo_with_muon[0]
+                _INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON = hierarchical_groups_with_muon[1]
+        else:
+            _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON = _EXPERT_DATA_PARALLEL_GROUP
+            _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_GLOO_WITH_MUON = _EXPERT_DATA_PARALLEL_GROUP_GLOO
     ### End of expert related parallel groups initialization
 
     # build the intra distributed optimizer instance group
@@ -1379,13 +1465,18 @@ def get_pipeline_model_parallel_group(check_initialized=True):
     return _PIPELINE_MODEL_PARALLEL_GROUP
 
 
-def get_data_parallel_group(with_context_parallel=False, partial_data_parallel=False):
+def get_data_parallel_group(with_context_parallel=False, partial_data_parallel=False, with_muon=False):
     """Get the data-parallel group the caller rank belongs to."""
     if with_context_parallel:
         if partial_data_parallel:
             assert (
                 _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP is not None
             ), "Intra partial data parallel group is not initialized"
+            if with_muon:
+                assert (
+                    _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON is not None
+                ), "Intra partial data parallel group with muon is not initialized"
+                return _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON
             return _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP
         assert (
             _DATA_PARALLEL_GROUP_WITH_CP is not None
@@ -1889,9 +1980,15 @@ def get_expert_tensor_model_pipeline_parallel_group(check_initialized=True):
     return _EXPERT_TENSOR_MODEL_PIPELINE_PARALLEL_GROUP
 
 
-def get_expert_data_parallel_group(check_initialized=True, partial_expert_data_parallel=False):
+def get_expert_data_parallel_group(check_initialized=True, partial_expert_data_parallel=False, with_muon=False):
     """Get expert data parallel group."""
     if partial_expert_data_parallel:
+        if with_muon:
+            if check_initialized:
+                assert (
+                    _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON is not None
+                ), "Intra partial expert data parallel group with muon is not initialized"
+            return _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON
         if check_initialized:
             assert (
                 _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP is not None
@@ -2023,6 +2120,12 @@ def destroy_model_parallel():
     global _DATA_PARALLEL_GROUP_WITH_CP
     _DATA_PARALLEL_GROUP_WITH_CP = None
 
+    global _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON
+    _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON = None
+
+    global _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON_GLOO
+    _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_WITH_MUON_GLOO = None
+
     global _CONTEXT_PARALLEL_GROUP
     _CONTEXT_PARALLEL_GROUP = None
 
@@ -2143,6 +2246,23 @@ def destroy_model_parallel():
 
     global _INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP
     _INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP = None
+
+    global _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON
+    _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON = None
+
+    global _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON_GLOO
+    if (
+        _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON_GLOO is not None
+        and torch.distributed.distributed_c10d._world.pg_map.get(
+            _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON_GLOO, None
+        )
+        is not None
+    ):
+        torch.distributed.destroy_process_group(_INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON_GLOO)
+    _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON_GLOO = None
+
+    global _INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON
+    _INTER_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON = None
     # End of expert parallelism destroy.
 
     global _INTRA_DISTRIBUTED_OPTIMIZER_INSTANCE_GROUP

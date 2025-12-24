@@ -326,6 +326,9 @@ def get_megatron_muon_optimizer(
         log_single_rank(logger, logging.INFO, 'Using LayerWiseDistributedOptimizer for Muon')
         if reset_config_bf16:
             config.bf16 = True
+        # return LayerWiseDistributedOptimizer(
+        #     optimizers, config, pg_collection, init_state_fn_list=init_fns
+        # )
         return LayerWiseDistributedOptimizer(
             optimizers, config, pg_collection, init_state_fn_list=init_fns
         )

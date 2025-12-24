@@ -92,23 +92,23 @@ class LayerWiseDistributedOptimizer(ChainedOptimizer):
     def shard_params(self, optimizers):
         """Shard all params into lists by rank."""
         # list of parameter are sorted by numel and assigned to ranks in ping-pong style
-        # example of 4 ranks and 10 parameters p0-p9 after sorting, then dp_cp_params_list will be
+        # example of 4 ranks and 10 parameters p0-p9 after sorting, then intra_dp_cp_with_muon_params_list will be
         # [[p0, p7, p8], [p1, p6, p9], [p2, p5], [p3, p4]]
 
-        # simplify when dp_cp group size is 1
-        if get_pg_size(self.pg_collection.dp_cp) == 1:
-            self.dp_cp_params_list = None
-            self.expt_dp_params_list = None
+        # simplify when intra_dp_cp_with_muon group size is 1
+        if get_pg_size(self.pg_collection.intra_dp_cp_with_muon) == 1:
+            self.intra_dp_cp_with_muon_params_list = None
+            self.intra_expt_dp_with_muon_params_list = None
             return
 
-        dp_cp_idx, expt_dp_idx = 0, 0
-        dp_cp_size = get_pg_size(self.pg_collection.dp_cp)
-        expt_dp_size = get_pg_size(self.pg_collection.expt_dp)
+        intra_dp_cp_with_muon_idx, intra_expt_dp_with_muon_idx = 0, 0
+        intra_dp_cp_with_muon_size = get_pg_size(self.pg_collection.intra_dp_cp_with_muon)
+        intra_expt_dp_with_muon_size = get_pg_size(self.pg_collection.intra_expt_dp_with_muon)
         # create ping-pong style loop so memory is more balanced
-        dp_cp_loop = list(range(dp_cp_size)) + list(range(dp_cp_size))[::-1]
-        expt_dp_loop = list(range(expt_dp_size)) + list(range(expt_dp_size))[::-1]
-        self.dp_cp_params_list = [[] for _ in range(dp_cp_size)]
-        self.expt_dp_params_list = [[] for _ in range(expt_dp_size)]
+        intra_dp_cp_with_muon_loop = list(range(intra_dp_cp_with_muon_size)) + list(range(intra_dp_cp_with_muon_size))[::-1]
+        intra_expt_dp_with_muon_loop = list(range(intra_expt_dp_with_muon_size)) + list(range(intra_expt_dp_with_muon_size))[::-1]
+        self.intra_dp_cp_with_muon_params_list = [[] for _ in range(intra_dp_cp_with_muon_size)]
+        self.intra_expt_dp_with_muon_params_list = [[] for _ in range(intra_expt_dp_with_muon_size)]
         # get all param groups
         param_groups = []
         for optimizer in optimizers:
@@ -125,23 +125,23 @@ class LayerWiseDistributedOptimizer(ChainedOptimizer):
         # assign params to rank in ping-pong style loop
         for p, group_index in param_list:
             if param_groups[group_index].get("is_expert_parallel", False):
-                if expt_dp_loop[expt_dp_idx] == get_pg_rank(self.pg_collection.expt_dp):
+                if intra_expt_dp_with_muon_loop[intra_expt_dp_with_muon_idx] == get_pg_rank(self.pg_collection.intra_expt_dp_with_muon):
                     param_groups_this_rank[group_index].append(p)
-                self.expt_dp_params_list[expt_dp_loop[expt_dp_idx]].append(p)
-                expt_dp_idx = (expt_dp_idx + 1) % len(expt_dp_loop)
+                self.intra_expt_dp_with_muon_params_list[intra_expt_dp_with_muon_loop[intra_expt_dp_with_muon_idx]].append(p)
+                intra_expt_dp_with_muon_idx = (intra_expt_dp_with_muon_idx + 1) % len(intra_expt_dp_with_muon_loop)
             else:
-                if dp_cp_loop[dp_cp_idx] == get_pg_rank(self.pg_collection.dp_cp):
+                if intra_dp_cp_with_muon_loop[intra_dp_cp_with_muon_idx] == get_pg_rank(self.pg_collection.intra_dp_cp_with_muon):
                     param_groups_this_rank[group_index].append(p)
-                self.dp_cp_params_list[dp_cp_loop[dp_cp_idx]].append(p)
-                dp_cp_idx = (dp_cp_idx + 1) % len(dp_cp_loop)
+                self.intra_dp_cp_with_muon_params_list[intra_dp_cp_with_muon_loop[intra_dp_cp_with_muon_idx]].append(p)
+                intra_dp_cp_with_muon_idx = (intra_dp_cp_with_muon_idx + 1) % len(intra_dp_cp_with_muon_loop)
 
         # now we modify the group to only handle local params
         for groups, params in zip(param_groups, param_groups_this_rank):
             groups["params"] = params
 
-        # simplify when expt_dp group size is 1 or expert parallel is off
-        if expt_dp_size == 1 or len(self.expt_dp_params_list[0]) == 0:
-            self.expt_dp_params_list = None
+        # simplify when intra_expt_dp_with_muon group size is 1 or expert parallel is off
+        if intra_expt_dp_with_muon_size == 1 or len(self.intra_expt_dp_with_muon_params_list[0]) == 0:
+            self.intra_expt_dp_with_muon_params_list = None
 
     @torch.no_grad()
     def allgather_params(self) -> None:
@@ -176,27 +176,27 @@ class LayerWiseDistributedOptimizer(ChainedOptimizer):
 
         if self.pg_collection is None:
             return
-        if self.dp_cp_params_list:
-            _allgather_helper(self.dp_cp_params_list, self.pg_collection.dp_cp)
-        if self.expt_dp_params_list:
-            _allgather_helper(self.expt_dp_params_list, self.pg_collection.expt_dp)
+        if self.intra_dp_cp_with_muon_params_list:
+            _allgather_helper(self.intra_dp_cp_with_muon_params_list, self.pg_collection.intra_dp_cp_with_muon)
+        if self.intra_expt_dp_with_muon_params_list:
+            _allgather_helper(self.intra_expt_dp_with_muon_params_list, self.pg_collection.intra_expt_dp_with_muon)
 
     @torch.no_grad()
     def broadcast_params(self):
         """All rank broadcast updated local params."""
         # Broadcast linear layer weights to all other ranks. Kept as reference test.
-        if self.dp_cp_params_list is None:
+        if self.intra_dp_cp_with_muon_params_list is None:
             return
-        for i, params in enumerate(self.dp_cp_params_list):
-            src_global_rank = torch.distributed.get_global_rank(self.pg_collection.dp_cp, i)
+        for i, params in enumerate(self.intra_dp_cp_with_muon_params_list):
+            src_global_rank = torch.distributed.get_global_rank(self.pg_collection.intra_dp_cp_with_muon, i)
             for p in params:
-                torch.distributed.broadcast(p, src_global_rank, self.pg_collection.dp_cp)
-        if self.expt_dp_params_list is None:
+                torch.distributed.broadcast(p, src_global_rank, self.pg_collection.intra_dp_cp_with_muon)
+        if self.intra_expt_dp_with_muon_params_list is None:
             return
-        for i, params in enumerate(self.expt_dp_params_list):
-            src_global_rank = torch.distributed.get_global_rank(self.pg_collection.expt_dp, i)
+        for i, params in enumerate(self.intra_expt_dp_with_muon_params_list):
+            src_global_rank = torch.distributed.get_global_rank(self.pg_collection.intra_expt_dp_with_muon, i)
             for p in params:
-                torch.distributed.broadcast(p, src_global_rank, self.pg_collection.expt_dp)
+                torch.distributed.broadcast(p, src_global_rank, self.pg_collection.intra_expt_dp_with_muon)
 
     @torch.no_grad()
     def get_grad_norm(self):

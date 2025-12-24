@@ -124,6 +124,12 @@ class ProcessGroupCollection:
     # _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP
     intra_dp_cp: torch.distributed.ProcessGroup = field(init=False)
 
+    # _INTRA_PARTIAL_DATA_PARALLEL_GROUP_WITH_CP_AND_MUON
+    intra_dp_cp_with_muon: torch.distributed.ProcessGroup = field(init=False)
+
+    # _INTRA_PARTIAL_EXPERT_DATA_PARALLEL_GROUP_WITH_MUON
+    intra_expt_dp_with_muon: torch.distributed.ProcessGroup = field(init=False)
+
     # _INTRA_EXPERT_DATA_PARALLEL_GROUP
     intra_expt_dp: torch.distributed.ProcessGroup = field(init=False)
 
@@ -215,10 +221,22 @@ class ProcessGroupCollection:
                 with_context_parallel=True,
                 partial_data_parallel=True,
             ),
+            'intra_dp_cp_with_muon': partial(
+                parallel_state.get_data_parallel_group,
+                with_context_parallel=True,
+                partial_data_parallel=True,
+                with_muon=True,
+            ),
             'intra_expt_dp': partial(
                 parallel_state.get_expert_data_parallel_group,
                 check_initialized=False,
                 partial_expert_data_parallel=True,
+            ),
+            'intra_expt_dp_with_muon': partial(
+                parallel_state.get_expert_data_parallel_group,
+                check_initialized=False,
+                partial_expert_data_parallel=True,
+                with_muon=True,
             ),
             'inter_dist_opt': partial(
                 parallel_state.get_inter_distributed_optimizer_instance_group,

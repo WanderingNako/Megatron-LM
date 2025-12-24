@@ -1226,6 +1226,7 @@ def validate_args(args, defaults={}):
         assert args.ckpt_format in ["torch", "torch_dist"], "Muon optimizer supports torch and torch_dist checkpoint format."
         assert args.experimental_attention_variant is None, "Muon optimizer does not support attention variant for now."
         assert not args.attention_output_gate, "Muon optimizer does not support attention output gate for now."
+        assert args.num_distributed_optimizer_instances == 1, "For instances, use --num-distributed-muon-instances."
 
     # Optimizer CPU offload check
     if args.optimizer_cpu_offload:
@@ -2870,6 +2871,8 @@ def _add_distributed_args(parser):
                        help='If set, enable full sharding in megatron-fsdp Hybrid Sharded Data Parallel (HSDP) mode.')
     group.add_argument('--num-distributed-optimizer-instances', type=int, default=1,
                        help='Number of Distributed Optimizer copies across Data Parallel domain.')
+    group.add_argument('--num-distributed-muon-instances', type=int, default=1,
+                       help='Number of Distributed Muon copies across Data Parallel domain.')
     group.add_argument('--use-torch-fsdp2', action='store_true',
                        help='Use the torch FSDP2 implementation. FSDP2 has not been tested with pipeline parallelism, '
                        'and may contain bugs.')
