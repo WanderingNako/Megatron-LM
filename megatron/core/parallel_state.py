@@ -1813,12 +1813,16 @@ def set_data_parallel_rank(rank):
     _MPU_DATA_PARALLEL_RANK = rank
 
 
-def get_data_parallel_rank(with_context_parallel=False, partial_data_parallel=False):
+def get_data_parallel_rank(with_context_parallel=False, partial_data_parallel=False, with_muon=False):
     """Return caller's rank in the data-parallel group."""
     global _MPU_DATA_PARALLEL_RANK
     if _MPU_DATA_PARALLEL_RANK is not None:
         return _MPU_DATA_PARALLEL_RANK
     if torch.distributed.is_available() and torch.distributed.is_initialized():
+        if with_muon:
+            return get_data_parallel_group(
+                with_context_parallel=True, partial_data_parallel=True, with_muon=with_muon
+            ).rank()
         return get_data_parallel_group(
             with_context_parallel=with_context_parallel, partial_data_parallel=partial_data_parallel
         ).rank()

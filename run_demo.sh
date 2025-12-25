@@ -1,5 +1,8 @@
 #!/bin/bash
 export CUDA_DEVICE_MAX_CONNECTIONS=1
+# export EMERGENCY_CKPT_TIMEOUT_SECONDS=20
+# export CRASH_ITER=21
+# export CRASH_RANK=0
 
 GPUS_PER_NODE=8
 # Change for multinode config
@@ -38,8 +41,8 @@ MODEL_PARALLEL_ARGS=(
     --expert-model-parallel-size ${EP}
     --optimizer dist_muon
     --num-distributed-muon-instances 2
-    #--use-distributed-optimizer
-    #--num-distributed-optimizer-instances 2
+    # --use-distributed-optimizer
+    # --num-distributed-optimizer-instances 2
 )
 
 GPT_MODEL_ARGS=(
@@ -104,7 +107,7 @@ DATA_ARGS=(
 #      "
 EVAL_AND_LOGGING_ARGS=(
     --log-interval 1
-    --save-interval 20
+    --save-interval 200
     --eval-interval 1000 
     --save $SAVE_PATH 
     --load $CHECKPOINT_PATH 
